@@ -1,300 +1,269 @@
 # rustfs-docker
 
-Security-refreshed RustFS container packaging for `ragtime-rag-orch`.
-The intended image name is `ghcr.io/carvvf/rustfs-docker`.
+RustFS and `rc` compiled from verified upstream source on security-refreshed
+Ubuntu 26.04, initially for `linux/amd64`. The intended public image is
+`ghcr.io/carvvf/rustfs-docker`.
 
-## Bootstrap status
+## Status and release policy
 
-This repository currently provides agent instructions, this design README and
-an Apache-2.0 license. It does **not** yet contain a Dockerfile, executable build
-tooling, VS Code tasks, tests, Renovate configuration or GitHub Actions workflows.
-No custom image has been built, scanned, published or qualified by this repository.
-Everything below describing future behavior is a proposal requiring review before
-implementation; it is not a record of approved version or compatibility changes.
+Build/resolution tooling, image qualification, VS Code tasks, GitHub Actions,
+Renovate and retention are implemented. A local source candidate passed image/Cargo
+scans, native qualification, TLS/S3/IAM/persistence, three-member recovery and
+rolling migration from the official 1.0.7 image. See [the validation record](docs/validation.md)
+for exact inputs, evidence and limits. GitHub workflows have not been executed
+and no image has been published from this repository.
 
-The goal is to rebuild more frequently than the upstream image publication cycle,
-so available security fixes reach consumers sooner. Rebuilding cannot guarantee
-that every vulnerability has a fix or that a scanner detects every vulnerable
-component. Publication and downstream deployment are separate operations.
+1. RustFS follows stable patches of 1.0, at or above 1.0.7. Drafts and prereleases
+   are rejected, including a newer preview that appears first in the releases API.
+2. The initial `rc` version is 0.1.38 and console version is 0.1.48. Both are
+   independent verified inputs. `rc` is source-built; the console is a published
+   release ZIP with a verified SHA-256 digest, never an unversioned download.
+3. Rust follows verified stable patches of 1.99. Builder and runtime use the same
+   resolved Ubuntu 26.04 digest. Cargo lockfiles and default upstream features
+   are retained; no dependency overrides are applied.
+4. New RustFS minor/major lines, compiler lines, distribution releases and runtime
+   dependency changes require compatibility review and explicit approval. The
+   upstream [security policy](https://github.com/rustfs/rustfs/blob/main/SECURITY.md)
+   supports only its latest release; keeping a minor does not establish upstream
+   security support after a newer stable line appears.
+5. Published tags are `<rustfs-version>-custom.<N>` and `latest`. Custom tags are
+   immutable. Native and packaging versions have separate labels. A clean rebuild
+   is not a guarantee of no vulnerabilities or byte-for-byte reproducibility.
 
-## Reference repositories
+The initial source revisions and checksums are resolved into `build/inputs.json`.
+Its schema is 1 and tooling producer version is 0.1.0; neither is a RustFS release.
+Unsupported schemas fail explicitly. All retries retain the same resolved inputs.
 
-The design review used the sibling `pgsql-docker`, `qdrant-docker` and
-`rabbitmq-docker` checkouts on 2026-12-14.
+## Local entrypoints
 
-| Concern | Primary reference | Reuse and adaptation |
-| --- | --- | --- |
-| Pipeline structure | RabbitMQ `tools/pipeline.py`, `tools/build_inputs.py`, `ci.yml` | Shared local/CI orchestration, resolve once, OCI candidate qualification, digest promotion |
-| Rust compilation | Qdrant `Dockerfile`, `tools/lib/build_inputs.sh` | Source revision checks, Rust builder/cache organization and embedded dependency inventory; do not copy product features or release lines |
-| Daily security refresh | PostgreSQL and Qdrant `scan-active-image.yml` | Scan active image, detect source/base/package/input drift and rebuild when needed |
-| Consumer qualification | PostgreSQL and RabbitMQ `tests/test-orchestrator-qualification.sh` | Reproduce the actual orchestrator checks before publication |
-| Developer tasks | RabbitMQ `.vscode/tasks.json` | Shared pipeline entrypoint, containerized linters and focused policy tests |
-| Dependency maintenance | All three `renovate.json5` and `renovate.yml` | Separate daily patch refresh from reviewed line changes; validate with the same Renovate release |
-| Network resilience | Shared shell retry pattern, RabbitMQ `tools/transient.py`, all three Trivy catalog fetchers | Reuse tested behavior selectively, with operation-specific failure classification |
+Requirements: `/usr/bin/python3` 3.12 or newer, Bash, curl, jq, Git, OpenSSL,
+Docker Engine with its containerd image store and Buildx, plus network access to upstream registries, GitHub,
+Rust distribution servers and Ubuntu mirrors. Host Python uses only its standard
+library. No application virtual environment or host pip installation is required.
+Local qualification used Docker 29.10.2. CI explicitly provisions that engine with
+the containerd image store enabled. Direct OCI loading preserves the exact image
+index and attestations; unsupported stores fail before compilation.
 
-RabbitMQ's consolidated pipeline is the clearest starting point for avoiding
-separate local, PR and publication implementations. PostgreSQL's parallel-major
-support is not automatically suitable for RustFS. Qdrant supplies Rust build
-experience, but its runtime distribution and upgrade policy are separate decisions.
-These are existing architectural patterns, not a proposal for a custom framework.
-
-## Upstream findings and packaging options
-
-The upstream [security policy](https://github.com/rustfs/rustfs/blob/main/SECURITY.md)
-currently supports only the latest release and explicitly excludes versions below
-1.0. It does not promise maintenance of multiple minor lines. Recheck that policy
-when implementing or changing release selection.
-
-On 2026-12-14 the GitHub release API listed stable
-[1.0.7](https://github.com/rustfs/rustfs/releases/tag/1.0.7), published 2026-11-26,
-and a newer `1.1.0-preview.1` marked as a prerelease, published 2026-12-13.
-This is an inspection snapshot, not a permanent pin or an upgrade authorization.
-The resolver must filter drafts/prereleases explicitly and paginate releases;
-using the first result can select a preview.
-
-The tagged [production recipe](https://github.com/rustfs/rustfs/blob/1.0.7/Dockerfile)
-packages checksum-verified musl executables for amd64/arm64 on Alpine and includes
-an independently selected `rc` client. Its
-[entrypoint](https://github.com/rustfs/rustfs/blob/1.0.7/entrypoint.sh) is part of
-runtime behavior. The separate
-[source recipe](https://github.com/rustfs/rustfs/blob/1.0.7/Dockerfile.source) is
-explicitly intended for local development; it is useful evidence, not an already
-qualified production source-build recipe.
-
-1. **Prebuilt executable with refreshed runtime:** closest to upstream production
-   packaging, with lower build cost. It can remove fixable distribution-package
-   findings, but cannot repair crates or other libraries compiled into RustFS or
-   `rc`. Select both executables explicitly, verify checksums, and preserve the
-   tagged entrypoint/bootstrap assets. Do not resolve `rc:latest` during a build.
-2. **Verified source build with refreshed runtime:** offers control over compiler
-   and embedded dependencies, at higher build and qualification cost. A new
-   compiler alone does not update locked crate versions. Retain the reviewed
-   Cargo.lock and features, inventory console/static assets and native libraries,
-   and propose any crate override separately with regression evidence. Validate
-   libc/linking, CPU requirements and console behavior before choosing a base.
-3. **Recommended decision process:** measure the official image and both dependency
-   inventories first, then choose the least complex route that addresses the
-   actual findings. A production source build may be necessary for embedded
-   dependency fixes; an OS-only rebuild must not be presented as fixing those.
-   No base distribution, compiler version or dependency override is approved here.
-
-## Downstream contract: ragtime-rag-orch
-
-Read-only inspection used passwordless SSH to `ailab03`, checkout
-`/home/carlo/ragtime-rag-orch`, commit
-`4ce5c23dfbfcf2750825046744d6c1a77f1872f3`. Its working tree was clean at inspection.
-No orchestrator files, runtime resources or installation state were changed.
-
-1. `src/ragtime_rag_orch/container_image_policy_service.py` currently selects
-   `docker.io/rustfs/rustfs` with strategy `patch` and series `(1, 0)`. It accepts
-   stable `X.Y.Z` tags for that strategy, excluding custom suffixes.
-2. `container_image_registry.py` derives the selected version from non-`latest`
-   tags. `native_image_qualification.py` executes `/bin/sh`, requires `curl`,
-   and compares `rustfs --version` with the full selected RustFS version. A tag
-   such as `1.0.7-custom.1` would therefore need deliberate native-version
-   normalization as well as compatible selection. Merely changing the registry
-   is insufficient. OCI labels must distinguish upstream and packaging versions.
-3. `rustfs_cluster_profile.py` runs three members with one `/data` drive each,
-   EC:1 and quorum two, UID/GID `10001:10001`, read-only root, no capabilities
-   and no privilege escalation. Writable `/logs` and `/tmp`, read-only `/tls`
-   and credential files are mounted. It directly executes `rustfs server
-   --tls-path /tls` with the ordered HTTPS peer endpoints, bypassing ENTRYPOINT.
-4. The cluster uses `RUSTFS_ACCESS_KEY_FILE`, `RUSTFS_SECRET_KEY_FILE`,
-   `RUSTFS_STARTUP_TOPOLOGY_WAIT_MODE=orchestrated`,
-   `RUSTFS_LOCAL_ENDPOINT_HOST` and both storage classes set to `EC:1`.
-   TLS-verified `/health/ready` and `/health/live` probes use curl on port 9000;
-   the console uses port 9001. The single-instance chart also uses environment
-   credentials, `/health`, the image entrypoint and observability export opt-outs.
-5. The consumer uses authenticated S3 and RustFS-specific IAM/admin APIs,
-   including `/rustfs/admin/v3/info` and
-   `/rustfs/admin/v4/heal/replacement-recovery`. S3 compatibility alone does not
-   prove tenant provisioning or recovery compatibility.
-6. Existing `docs/rustfs_cluster_compatibility.md` records qualified upstream
-   experiments with 1.0.3 and 1.0.7. Those results do not qualify a custom rebuild.
-   Reuse fixture structure and bounded readiness barriers; do not hide startup
-   ordering problems by repeating failed PUT operations.
-
-Adoption needs a separately reviewed orchestrator change for repository identity,
-custom tag selection, native version parsing and retained installation profiles.
-Migration must preserve resolved digests and volumes, qualify updates from the
-installed release, and retain recovery evidence. Keep rollout operator-controlled;
-an image rollback is safe only when the on-disk format remains compatible.
-
-## Proposed update and Renovate policy
-
-| Input | Routine security refresh after policy approval | Review boundary |
-| --- | --- | --- |
-| RustFS | New stable patch within the approved minor, excluding previews | Each new minor/major; coordinate consumer support and storage upgrade tests |
-| Distribution | Current digest and package fixes within the approved release | New distribution release, libc or package policy |
-| Rust toolchain, if source-built | Verified patch within an approved compiler line | Compiler line, target/features and MSRV compatibility |
-| Cargo dependencies | Reviewed lockfile; no unbounded cargo update | Explicit dependency changes, checksums and runtime regressions |
-| rc and console assets | Verified compatible release inputs | Independent version changes and bootstrap/UI compatibility |
-| Trivy | Newest patch within the approved line and floor | New line; rerun report-policy/resolver regression cases |
-| Actions, Renovate, lint/test tools | Digest/version-pinned dependencies | Renovate PR with validation and candidate qualification; no automerge |
-
-A daily resolver and Renovate must not compete over the same patch pins. Keep
-one source of truth per selection policy and record the actual resolved versions
-and digests in each run. Minor/major transitions should appear as distinct
-Dependency Dashboard approvals and PRs. Infrastructure tool updates can share a
-cumulative PR where useful. No dashboard action implicitly authorizes a merge.
-The newer supported RustFS line must be reviewed promptly: keeping an older
-minor is not evidence that upstream still supplies security fixes for it.
-
-Use the existing GitHub App pattern (`RENOVATE_APP_CLIENT_ID` repository variable,
-`RENOVATE_APP_PRIVATE_KEY` secret) if available for this repository. Validate JSON5
-with the exact Renovate release used by its workflow. Keep weekly/manual runs,
-authorized dashboard triggers and post-merge refresh behavior equivalent to the
-references. Do not run secret-bearing publication paths for untrusted PR code.
-
-## Proposed workflows and qualification
-
-1. **PR checks:** resolver, report-policy, retry and publication-decision unit tests;
-   Dockerfile, shell and workflow linting; strict Renovate configuration validation;
-   build and scan the candidate, then run isolated runtime/consumer tests. No publish.
-2. **Daily/manual/push entrypoints:** share one pipeline. Scan the active image;
-   detect source, binary, compiler, base, distribution-package and build-input
-   changes. Refresh package indexes even if the base digest did not move.
-   Rebuild for available remediations, changed inputs or explicit force requests.
-   A registry outage is an error, not a missing-image bootstrap signal.
-3. **Publication:** build an OCI artifact once, retain SBOM/provenance, scan and
-   qualify it, push an immutable release tag, verify the registry digest/platforms,
-   rescan by digest, then promote any approved alias to that exact artifact.
-   Proposed tags are `<rustfs-version>-custom.<N>`; native and packaging versions
-   need separate identities. Start with a proposed `linux/amd64` target matching
-   the references; enable arm64 only with equivalent build/runtime evidence.
-4. **Security gate:** HIGH/CRITICAL OS/library findings with a listed fixed version
-   block every publication path even if pins prevent remediation. Findings without
-   a listed fix allow publication with explicit GitHub warnings containing CVE,
-   package, installed version and target, plus summary and retained reports.
-   Emit those warnings for the final applicable result, not initial findings that
-   remediation removes. Missing/malformed/incomplete evidence or scanner failure
-   always fails. A clean security rebuild succeeds without intentional failure.
-5. **Runtime evidence:** test direct binary and entrypoint startup, native identity,
-   non-root restrictions, credentials/files, TLS verification and negative cases,
-   console, health, signed S3 CRUD/multipart, tenant policy isolation and persistence.
-   A bounded three-member fixture should qualify EC:1, missing-peer restart and
-   recovery. Keep expensive Kubernetes/node-loss and storage migration acceptance
-   explicitly selected, separate from ordinary container qualification.
-6. **Retention:** serialize against publication, offer dry-run, preserve consumption
-   aliases, recent immutable releases, referenced OCI manifests and attestations.
-   The references' 60-day/ten-release defaults are candidates for review, not an
-   enabled cleanup policy. Exclude credentials and private material from artifacts.
-
-Do not infer complete Rust coverage from a container SBOM alone. For source builds
-retain the lockfile and Rust dependency inventory alongside the image scan; for
-prebuilt executables state any missing embedded dependency evidence explicitly.
-
-## Proposed VS Code tasks
-
-These labels describe the intended developer interface; no tasks exist yet.
-They should call the same entrypoints as CI and use pinned containerized tools.
-
-| Task | Intended behavior |
-| --- | --- |
-| `Docker: build and qualify local image` | Resolve once, build, scan and run standard qualification without publication |
-| `Test: build inputs` | Offline tests of stable selection, pagination, checksums, provenance and release guards |
-| `Test: vulnerability policy` | Fixed/unfixed findings, invalid reports and publication decisions |
-| `Test: retries` | Transport/status classification, budgets, Retry-After, partial outputs and exhaustion |
-| `Test: RustFS runtime` | Explicit image input; isolated TLS/S3/credentials/restart tests |
-| `Test: orchestrator qualification` | Exact consumer native checks plus custom/native version identity |
-| `Test: RustFS cluster` | Explicitly selected three-member recovery fixture, with bounded resources |
-| `Lint: Dockerfile`, `Lint: shell scripts`, `Lint: GitHub Actions` | Pinned Hadolint, ShellCheck and actionlint containers |
-| `Trivy: scan CVE` | Same scanner selection and security gate as CI; retained local reports |
-| `Test: all` | Sequential standard checks; document whether a build is required and keep costly cluster acceptance explicit |
-
-Prefer `/usr/bin/python3` with the standard library for host policy/resolver tools,
-as in RabbitMQ, and a pinned disposable client container for S3 tests. Do not
-require or alter the application's virtual environment. Final commands and
-prerequisites must be documented when the entrypoints actually exist.
-
-## Retry analysis and requirements
-
-1. **Package operations:** PostgreSQL/Qdrant `build/retry.sh` and RabbitMQ
-   `scripts/retry.sh` use five attempts with 30/60/90/120-second pauses. Promotion
-   uses 60/120/180/240 seconds, supplementing skopeo's short internal retries.
-   This handles mirror synchronization failures and registry interruptions and
-   preserves final failure. The generic wrappers retry all failures and do not
-   supply a wall-clock budget or classify permanent errors. Do not transplant
-   apt assumptions into apk or retry checksum/policy failures.
-2. **Registry absence:** PostgreSQL/Qdrant `tools/pull_active_image.sh` distinguishes
-   specific manifest-not-found responses from EOF/5xx failures before deciding to
-   bootstrap. Reuse that separation, preferably with structured registry errors;
-   diagnostics-string matching depends on Docker versions. Authentication and
-   permission failures must not mean that an image is absent.
-3. **Python API/registry calls:** RabbitMQ `tools/transient.py` centralizes growing
-   pauses and recognizes transient HTTP statuses, but treats every
-   `CalledProcessError` and `URLError` as retryable. Command failures can include
-   permanent authentication/configuration errors, and URL errors can wrap TLS
-   validation failures. Preserve the shared interface but classify at the operation
-   boundary, set subprocess timeouts, and budget nested retries.
-4. **Trivy catalog:** `scripts/trivy/fetch-tags.sh` in the references is the most
-   precise HTTP example: four attempts, a 150-second total budget, five-second
-   connection timeout, at most 30 seconds per request, exponential pauses,
-   Retry-After seconds/date support, per-attempt temporary bodies, HTTPS guards
-   and immediate rejection of certificate failures. Its retryable 404 is scoped
-   to the Trivy catalog; never generalize it to manifests or release assets.
-   The resolver validates successful JSON separately rather than hiding malformed
-   metadata behind retries.
-5. **Rate limits and authentication:** RabbitMQ's resolver uses existing
-   GH_TOKEN/GITHUB_TOKEN or GitHub CLI credentials, with explicit reset guidance
-   when quota is exhausted. For RustFS, honor reset hints only within a bounded
-   budget; fail with actionable diagnostics if waiting would exceed it. Never
-   forward credentials to untrusted redirects/pagination hosts or log tokens.
-6. **Safe replay:** resolve once and retry downloads to fresh temporary files;
-   verify before atomic acceptance. Registry copies may replay the same immutable
-   digest and skip uploaded blobs. A lost publish response needs inspection of
-   the existing tag before replay: identical digest can confirm this operation's
-   success; another digest is a collision. Never choose a different release or
-   allocate another custom tag merely because the response was lost.
-7. **Stateful actions:** do not blanket-retry writes, IAM provisioning or healing.
-   The consumer's `RustfsAdminKeyProvisioner` already derives deterministic tenant
-   identities/secrets so journal replay does not mint extra credentials. Image
-   tests should exercise that behavior rather than implement a competing client.
-   Destructive cleanup and drive reconstruction remain orchestrator-owned actions.
-8. **Regression cases:** simulate transient-then-success, final exhaustion, permanent
-   authorization/TLS failures, oversized Retry-After, malformed 200 bodies, partial
-   downloads/reports, pagination failures/cycles, lost publication replies and
-   unavailable-versus-missing tags. Use injected clocks/sleep/network responses;
-   keep real outages and long sleeps out of unit tests. Include bounded jitter
-   where concurrent clients can synchronize retries, with deterministic test hooks.
-
-## Implementation sequence and open decisions
-
-1. Approve packaging mode, runtime distribution, initial stable line, architecture
-   scope and artifact identity. Measure the real vulnerability baseline and
-   distinguish OS fixes from embedded dependency fixes.
-2. Implement the shared resolver, verified inputs and recipe, then focused tests
-   and local tasks. Agree any internal manifest/schema before emitting it.
-3. Implement candidate qualification and the uniform security gate, followed by
-   daily/manual/push publication, concurrency and retention, then Renovate.
-4. Prepare a separate orchestrator change with tag/native-version handling and
-   upgrade/rollback qualification. Publish only after the image gates pass;
-   consumer deployment needs its own operator-controlled procedure.
-
-This bootstrap changes documentation only. No test suite or image build is
-required or has been run. No dependency update or Python virtual environment is
-needed. Review text and permissions before the first user-created commit:
+Resolve without compiling:
 
 ```bash
-git status --short
-git branch --show-current
-git diff --check --no-index /dev/null README.md
-git diff --check --no-index /dev/null AGENTS.md
-git diff --check --no-index /dev/null CLAUDE.md
-git diff --check --no-index /dev/null LICENSE
-stat -c '%a %n' AGENTS.md CLAUDE.md LICENSE README.md
+/usr/bin/python3 -m tools.build_inputs --output build/inputs.json
 ```
 
-The no-index checks include new, untracked files. After staging, `git diff
---cached --check` checks the complete proposed commit. The user performs staging,
-commit and push from a feature branch, followed by a PR and user-controlled merge.
+Build `rustfs-custom:local` without publishing or claiming runtime qualification:
 
-## License
+```bash
+/usr/bin/python3 -m tools.build
+```
 
-This repository's original content is licensed under Apache-2.0; see [LICENSE](LICENSE),
-following the sibling Qdrant repository's licensing model. RustFS is independently
-licensed under [Apache-2.0](https://github.com/rustfs/rustfs/blob/1.0.7/LICENSE).
-Preserve upstream copyright, license and any applicable NOTICE files when vendoring
-or distributing modified recipes, binaries and assets. OS packages, the `rc` client,
-Rust crates and console dependencies retain their respective licenses; do not
-represent the complete image as licensed solely by this repository's LICENSE.
+The build creates a dedicated `rustfs-source-builder` Buildx builder without
+changing the developer's selected builder. Downloaded compiler/console archives
+are checksum-checked before reuse. BuildKit records SBOM and provenance in
+`build/candidate.oci.tar`; extracted statements and metadata stay under `build/`.
+The loaded image ID must match the verified OCI index. `build/runtime-identity.json`
+records the index and its distinct runtime configuration digest. CI releases its
+own completed Cargo cache mounts after exporting the candidate; local builds
+retain them. The runtime contains the binaries, their Cargo lockfiles/metadata, upstream
+entrypoint/bootstrap assets, required libraries and license files. It contains
+no Rust compiler or host Python environment.
+
+Build, scan and qualify a candidate using the same pipeline as CI:
+
+```bash
+/usr/bin/python3 -m tools.pipeline check
+```
+
+Also run the three-member fixture:
+
+```bash
+QUALIFY_CLUSTER=true /usr/bin/python3 -m tools.pipeline check
+```
+
+The pipeline scans before qualification and enforces the final security gate
+after runtime checks, so a vulnerability does not silently disable the tests.
+Local checks never publish. Publication is restricted to trusted master workflow
+events in this repository; a local `auto` invocation is rejected.
+
+## Verification
+
+Offline unit and Trivy resolver tests:
+
+```bash
+/usr/bin/python3 -m unittest discover -s tests -p 'test_*.py'
+/usr/bin/python3 -m unittest discover -s scripts/trivy -p test_resolver.py
+```
+
+Qualify an already built image:
+
+```bash
+/usr/bin/python3 -m tests.runtime --native-only
+/usr/bin/python3 -m tests.runtime
+/usr/bin/python3 -m tests.runtime --cluster
+```
+
+Use `--image <reference>` to select another candidate. For retained-volume
+qualification, add `--previous-image <pinned-reference>`; official baselines must
+match the resolved `build/inputs.json`, while previous custom images must belong
+to this repository. The fixture writes using the old image, replaces members one
+at a time, verifies new writes through mixed old/new readers, and checks retained
+tenant credentials. CI uses the active immutable custom digest, or the resolved
+official digest during bootstrap/PR qualification.
+
+`--upstream-baseline --cluster` runs the same diagnostic scenario against the
+resolved official image. It cannot qualify a custom release for publication.
+
+The native check requires
+this repository's upstream-version label. Runtime tests build a disposable AWS
+SDK client image with hash-pinned dependencies; they install nothing on the host.
+SDK retries are disabled, so repeated PUTs cannot conceal startup/readiness bugs.
+
+The standard test covers non-root/read-only execution, TLS trust rejection,
+health and console endpoints, authenticated S3 CRUD/multipart, the compiled rc
+client, tenant IAM isolation and persistence after restart. The cluster test
+adds three one-drive EC:1 members, degraded writes, missing-peer restart, rejoin
+and empty-directory reconstruction, then removes another writer to require the
+recovered member's shards. Degraded object deletion must retain its receipts;
+bucket reclamation is checked only after every participant returns and RustFS
+automatically settles those receipts. The test only observes this settlement,
+then submits one bucket deletion. See [the runtime contract](docs/runtime-contract.md).
+Disk and TLS checks stay enabled.
+
+Fixtures use private credentials and temporary directories, an internal Docker
+network, bounded memory/CPU and no host port publication. Cleanup targets only
+resources created by that fixture. Public logs/check results are retained in
+`reports/runtime/`; credentials and TLS private keys are removed. Docker tests on
+one host do not certify Kubernetes placement, physical node loss or power-loss
+durability. Storage-format upgrades need separate acceptance.
+
+Scan an already built local image and both lockfiles:
+
+```bash
+/usr/bin/python3 -m tools.scan_local --image rustfs-custom:local
+```
+
+Reports are retained in `reports/trivy/`; the scanner cache is `.cache/trivy/`.
+Scanner selection follows the reviewed Trivy line/floor in its resolver and pins
+the actual scanner image digest for the operation. Usage telemetry and version
+announcements are disabled without disabling database downloads or security checks.
+Cargo scans conservatively include locked dependencies, including build/test
+entries; they do not prove which crates were linked into every executable.
+Rust's standard library and opaque bundled assets can have incomplete scanner
+coverage, so the recorded compiler/assets and reviewed release-line updates remain
+part of the security policy.
+
+## Security and automatic publication
+
+PRs run offline policies, linting, strict Renovate validation, build, image/Cargo
+scans and both runtime fixtures. They receive no publication permissions.
+Daily, manual and master-push executions share the same pipeline. They inspect
+the active image and both embedded Cargo inventories, resolved inputs, source
+revision, vulnerability findings and
+available Ubuntu package upgrades. Package checks refresh indexes even when the
+base digest has not changed. A documentation-only change does not require an
+image rebuild. A fixable finding or changed build input triggers reconstruction;
+unfixed findings alone do not trigger identical daily rebuilds.
+
+1. HIGH/CRITICAL OS/library findings with a listed fix block publication, even
+   when an approved version policy prevents applying the fix automatically.
+2. Findings without a listed fix permit publication with explicit GitHub warnings
+   naming CVE, package, installed version and target, plus summary and evidence.
+3. Scanner failure and missing, malformed or incomplete reports are errors.
+   Cargo scans must contain both lockfiles and image scans an OS inventory.
+4. Initial observations emit no residual warnings. Only the applicable final
+   result emits warnings. Successful remediation completes successfully.
+5. One OCI candidate is built, scanned and qualified, then copied with its digest
+   preserved to an immutable tag. Registry identity/platform and a registry rescan
+   must pass before `latest` is moved to the same artifact.
+6. Publication and retention use the same concurrency group. Registry credentials
+   are created in a private temporary directory outside retained build evidence
+   and mounted separately read-only for promotion.
+
+Manual rebuild after the workflows have been merged and configured:
+
+```bash
+gh workflow run scan-active-image.yml --repo carvvf/rustfs-docker -f force_rebuild=true
+```
+
+No local invocation or VS Code task publishes. Operators separately select and
+deploy a published image through the orchestrator's supported update procedure.
+
+## Retry behavior
+
+HTTP requests use curl with native retries disabled: four bounded attempts,
+five-second connection timeout, at most thirty seconds per transfer and a
+150-second total retry budget. Exponential pauses include bounded jitter and
+honor Retry-After/reset hints; an excessive hint fails instead of waiting forever.
+Partial bodies are discarded. Successful metadata is validated outside retries.
+Authorization, certificate, checksum and schema errors fail immediately.
+
+Remote command retries are restricted to recognized transient diagnostics,
+with five attempts and an overall budget; subprocess timeouts are bounded.
+Package updates use five attempts and 30/60/90/120-second pauses within twenty
+minutes, with apt index errors treated as errors. Compiler failures are not
+retried as network failures. Registry promotion uses longer pauses and the same
+immutable artifact. An existing tag must match the candidate digest.
+
+Only an authenticated, authoritative GHCR NAME_UNKNOWN response on the first
+tag page means an absent package. Outages, authorization failures and later-page
+errors never trigger bootstrap publication. The Trivy catalog's specific 404
+retry policy is not generalized to release assets or registry manifests.
+
+## VS Code tasks
+
+Only the main tasks appear in the task picker:
+
+1. `Docker: build and qualify local image`: shared candidate pipeline without publication.
+2. `Test: all`: offline tests, linters and standard runtime in sequence; build the
+   image first.
+3. `Trivy: scan CVE`: scan an already built image and its two Cargo inventories.
+4. `Test: RustFS cluster`: explicitly run the more expensive three-member fixture.
+
+Unit, focused policy/retry tests, linters, standard runtime and native
+qualification tasks use `hide: true`. They remain defined for dependencies and
+focused invocation; their checks are covered by the main tasks.
+
+## Renovate and retention
+
+Renovate runs weekly, manually, after authorized human dashboard edits and after
+merged Renovate PRs. Configure repository variable `RENOVATE_APP_CLIENT_ID` and
+secret `RENOVATE_APP_PRIVATE_KEY` for the existing GitHub App. Automerge is off.
+New runtime/toolchain release policies await dashboard approval and separate PRs;
+CI tools share an update PR and qualification-client dependencies a separate group.
+Daily RustFS/compiler/base patch resolution is not duplicated as pin-update PRs.
+The repository currently has no Renovate App variable/secret configured; configure
+both before enabling its scheduled runs. After the first publication, verify GHCR
+package visibility/access for the orchestrator's pull identity.
+
+Retention supports a manual dry-run. It preserves releases younger than sixty
+days, the ten newest custom releases, `latest`, other protected tags, unknown
+ages and the transitive OCI manifest/attestation closure of every kept image.
+It records plan/results, rechecks identities before deletion, and removes only
+old completed workflow runs. Failure to inspect referenced manifests blocks cleanup.
+
+## Orchestrator adoption
+
+The existing consumer selected official 1.0.x image tags. Custom adoption requires
+its separately prepared integration: select custom tags numerically, verify
+upstream/native identity and retain existing official profiles without rewriting
+digests. The integration worktree is on `ailab03` at
+`/home/carlo/ragtime-rustfs-image-integration`, branch `feat/rustfs-custom-images`.
+No installed profile or live cluster is changed by this repository.
+
+The consumer contract includes UID/GID 10001, /bin/sh and curl, read-only root,
+mounted /data, /logs, /tmp, TLS and credentials, direct `rustfs server` startup,
+EC:1, orchestrated local identity and native admin/replacement-recovery behavior.
+Do not merge/deploy the integration before custom image qualification/publication.
+Do not remove data volumes as part of an image update. Rollback requires verified
+on-disk compatibility and a recovery plan, not merely an older image tag.
+
+## Attribution
+
+Original repository content is Apache-2.0; see [LICENSE](LICENSE). RustFS and rc
+retain their upstream license files in the image. Components and distribution
+packages retain their own licenses. The complete container is not licensed solely
+by this repository's license.
+
+The report-policy, OCI-evidence, retention and Trivy resolver code/tests reuse the
+sibling RabbitMQ repository's implementation. Its MIT notice is retained in
+[LICENSES/rabbitmq-docker-MIT.txt](LICENSES/rabbitmq-docker-MIT.txt). Preserve that
+notice when redistributing those portions.

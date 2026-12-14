@@ -1,0 +1,12 @@
+*
+!Dockerfile
+!scripts/
+!scripts/**
+!build/
+!build/inputs.json
+!build/console.zip
+!build/rust.tar.xz
+!tools/
+!tools/**
+**/__pycache__/
+**/*.pyc

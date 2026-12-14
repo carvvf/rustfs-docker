@@ -1,0 +1,18 @@
+name: Daily active image security refresh
+on:
+  schedule:
+    - cron: '19 4 * * *'
+  workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: Rebuild even when the active image is current
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  packages: write
+jobs:
+  qualify-and-publish:
+    uses: ./.github/workflows/ci.yml
+    with:
+      force_rebuild: ${{ inputs.force_rebuild || false }}

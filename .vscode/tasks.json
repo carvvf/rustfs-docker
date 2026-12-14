@@ -1,0 +1,218 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Docker: build and qualify local image",
+      "type": "process",
+      "command": "/usr/bin/python3",
+      "args": [
+        "-m",
+        "tools.pipeline",
+        "check"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Test: build inputs",
+      "type": "process",
+      "command": "/usr/bin/python3",
+      "args": [
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_build_inputs.py"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "hide": true
+    },
+    {
+      "label": "Test: vulnerability policy",
+      "type": "process",
+      "command": "/usr/bin/python3",
+      "args": [
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_report_policy.py"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "hide": true
+    },
+    {
+      "label": "Test: retries",
+      "type": "process",
+      "command": "/usr/bin/python3",
+      "args": [
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_network.py"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "hide": true
+    },
+    {
+      "label": "Test: unit",
+      "type": "process",
+      "command": "/usr/bin/python3",
+      "args": [
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_*.py"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "hide": true
+    },
+    {
+      "label": "Test: RustFS runtime",
+      "type": "process",
+      "command": "/usr/bin/python3",
+      "args": [
+        "-m",
+        "tests.runtime"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "hide": true
+    },
+    {
+      "label": "Test: orchestrator qualification",
+      "type": "process",
+      "command": "/usr/bin/python3",
+      "args": [
+        "-m",
+        "tests.runtime",
+        "--native-only"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "hide": true
+    },
+    {
+      "label": "Test: RustFS cluster",
+      "type": "process",
+      "command": "/usr/bin/python3",
+      "args": [
+        "-m",
+        "tests.runtime",
+        "--cluster"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Trivy: scan CVE",
+      "type": "process",
+      "command": "/usr/bin/python3",
+      "args": [
+        "-m",
+        "tools.scan_local"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Lint: Dockerfile",
+      "type": "shell",
+      "command": "docker run --rm -i hadolint/hadolint:v2.14.0 < Dockerfile\ndocker run --rm -i hadolint/hadolint:v2.14.0 < tests/client/Dockerfile",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "shell": {
+          "executable": "/bin/bash",
+          "args": [
+            "-e",
+            "-c"
+          ]
+        }
+      },
+      "problemMatcher": [],
+      "hide": true
+    },
+    {
+      "label": "Lint: shell scripts",
+      "type": "shell",
+      "command": "docker run --rm -v \"${workspaceFolder}:/repo:ro\" -w /repo --entrypoint shellcheck koalaman/shellcheck-alpine:v0.10.0 scripts/package-update.sh scripts/trivy/*.sh",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "shell": {
+          "executable": "/bin/bash",
+          "args": [
+            "-e",
+            "-c"
+          ]
+        }
+      },
+      "problemMatcher": [],
+      "hide": true
+    },
+    {
+      "label": "Lint: GitHub Actions",
+      "type": "shell",
+      "command": "docker run --rm -v \"${workspaceFolder}:/repo:ro\" -w /repo --entrypoint actionlint rhysd/actionlint:1.7.7 -color",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "shell": {
+          "executable": "/bin/bash",
+          "args": [
+            "-e",
+            "-c"
+          ]
+        }
+      },
+      "problemMatcher": [],
+      "hide": true
+    },
+    {
+      "label": "Test: all",
+      "dependsOn": [
+        "Test: unit",
+        "Lint: Dockerfile",
+        "Lint: shell scripts",
+        "Lint: GitHub Actions",
+        "Test: RustFS runtime"
+      ],
+      "dependsOrder": "sequence",
+      "problemMatcher": [],
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      }
+    }
+  ]
+}

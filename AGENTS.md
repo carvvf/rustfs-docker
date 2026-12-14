@@ -2,12 +2,13 @@
 
 ## Purpose and current scope
 
-This repository will package security-refreshed RustFS container images for
+This repository packages security-refreshed RustFS container images for
 `ragtime-rag-orch`. The intended registry is `ghcr.io/carvvf/rustfs-docker`.
-It is an image-packaging repository, not a RustFS fork. At bootstrap it contains
-instructions, a license and a design README only. Build recipes, tasks, tests,
-Renovate and publication workflows are not implemented yet. Do not describe
-planned features as available or imply that an image has been qualified.
+It is an image-packaging repository, not a RustFS fork. Implementation follows the user-approved phased plan: verified source builds of
+RustFS and rc, Ubuntu 26.04 builder/runtime, linux/amd64, automatic stable patches
+within RustFS 1.0, and separately reviewed minor/major transitions. See README.md
+for implemented entrypoints and qualification status. Never imply that unexecuted
+checks have passed or that an image has been published.
 
 ## Language and communication
 
@@ -23,9 +24,10 @@ planned features as available or imply that an image has been qualified.
 
 ## Release and compatibility decisions
 
-1. The README records proposals, not approval of a base distribution, release
-   range, architecture matrix, dependency override, tag format or version bump.
-   Obtain explicit confirmation before implementing these choices. Explain code,
+1. The phased plan was explicitly approved in chat on 2026-12-14, including
+   source-built rc, immutable custom tags, schema 1 and tooling version 0.1.0.
+   Runtime dependency overrides remain unapproved. Obtain explicit confirmation
+   before changing the approved policy. Explain code,
    test, consumer, deployment and migration impact for compatibility changes.
 2. Recheck upstream SECURITY.md, stable releases and tagged packaging before
    choosing a line. Upstream currently supports only its latest release and
@@ -120,9 +122,9 @@ planned features as available or imply that an image has been qualified.
 2. Run tests only on explicit request or explicit environment-readiness confirmation.
    Never bypass an outdated environment using PYTHONPATH, import-path edits or
    workspace-source substitution. State minimal update steps and wait instead.
-3. For this documentation bootstrap no Python environment or dependency installation
-   is required. Future host tooling should prefer /usr/bin/python3 and the standard
-   library where sufficient; isolate any runtime test client in its own container.
+3. Host tooling uses /usr/bin/python3 3.12 or newer and its standard library;
+   no application virtual environment or host pip installation is required.
+   Keep the hash-pinned runtime test client isolated in its own container.
 4. Scan modified text for English-only compliance. Directories and executable
    scripts with a shebang must have mode 775; other files mode 664. Never grant
    write access to others. Keep generated evidence out of version control.
@@ -132,7 +134,8 @@ planned features as available or imply that an image has been qualified.
 1. Inspect git status and git branch --show-current before history or remote
    operations. Work only on a dedicated feature branch. If on master, main or
    another integration head, stop edits and ask the user to switch branches.
-2. The user performs commits. Supply English commit suggestions; do not commit,
+2. The user authorized intermediate commits on feat/rustfs-image-pipeline for
+   this implementation. Outside that authorization, supply English commit suggestions; do not commit,
    push, amend, rebase or change remote state without exact explicit authorization
    naming operation, branch, remote and refs. A request to prepare a commit does
    not authorize creating one.

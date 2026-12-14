@@ -1,0 +1,141 @@
+name: Build, qualify and publish
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_call:
+    inputs:
+      force_rebuild:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: Rebuild even when the active image is current
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test release, network, security and retention policies
+        run: |
+          /usr/bin/python3 -m unittest discover -s tests -p 'test_*.py'
+          /usr/bin/python3 -m unittest discover -s scripts/trivy -p test_resolver.py
+      - name: Lint Dockerfiles
+        run: |
+          docker run --rm -i hadolint/hadolint:v2.14.0 < Dockerfile
+          docker run --rm -i hadolint/hadolint:v2.14.0 < tests/client/Dockerfile
+      - name: Lint shell scripts
+        run: |
+          shellcheck -s sh scripts/package-update.sh
+          shellcheck -s bash scripts/trivy/*.sh
+      - name: Lint workflows
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo --entrypoint actionlint rhysd/actionlint:1.7.7 -color
+      - name: Validate Renovate with the workflow release
+        run: |
+          version="$(sed -nE 's/^[[:space:]]*renovate-version: ([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' .github/workflows/renovate.yml)"
+          test "$(printf '%s\n' "$version" | grep -c .)" -eq 1
+          docker run --rm -v "$PWD:/repo:ro" -w /repo --entrypoint renovate-config-validator "ghcr.io/renovatebot/renovate:$version" --strict
+  candidate:
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/master'
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Enable the containerd image store for exact OCI qualification
+        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
+        with:
+          version: v29.10.2
+          daemon-config: |
+            {"features":{"containerd-snapshotter":true}}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Expose the GitHub cache runtime for the shared Buildx CLI
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
+      - name: Qualify candidate without publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUALIFY_CLUSTER: 'true'
+        run: /usr/bin/python3 -m tools.pipeline check
+      - name: Retain public qualification evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-evidence-${{ github.run_id }}
+          path: |
+            build/inputs.json
+            build/scanner.json
+            build/metadata.json
+            build/runtime-identity.json
+            build/trivy-*.json
+            build/sbom.json
+            build/provenance.json
+            build/dependencies/
+            build/active-dependencies/
+            reports/runtime/
+          retention-days: 14
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    concurrency:
+      group: rustfs-publication
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Enable the containerd image store for exact OCI qualification
+        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
+        with:
+          version: v29.10.2
+          daemon-config: |
+            {"features":{"containerd-snapshotter":true}}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Expose the GitHub cache runtime for the shared Buildx CLI
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Scan, rebuild and publish the qualified digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ github.token }}
+          FORCE_REBUILD: ${{ inputs.force_rebuild || false }}
+        run: |
+          args=()
+          if [ "$FORCE_REBUILD" = true ]; then args+=(--force-rebuild); fi
+          /usr/bin/python3 -m tools.pipeline auto "${args[@]}"
+      - name: Retain public publication evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: publication-evidence-${{ github.run_id }}
+          path: |
+            build/inputs.json
+            build/scanner.json
+            build/metadata.json
+            build/runtime-identity.json
+            build/trivy-*.json
+            build/sbom.json
+            build/provenance.json
+            build/dependencies/
+            build/active-dependencies/
+            reports/runtime/
+          retention-days: 14

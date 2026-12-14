@@ -1,0 +1,149 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "helpers:pinGitHubActionDigests"
+  ],
+  "enabledManagers": [
+    "github-actions",
+    "dockerfile",
+    "pip_requirements",
+    "custom.regex"
+  ],
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "automerge": false,
+  "separateMajorMinor": false,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^tools/build_inputs\\.py$/"
+      ],
+      "matchStrings": [
+        "RUSTFS_SERIES = \"(?<currentValue>[^\"\\n]+)\""
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "rustfs/rustfs",
+      "extractVersionTemplate": "^v?(?<version>\\d+\\.\\d+)\\.\\d+$",
+      "versioningTemplate": "loose"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^tools/build_inputs\\.py$/"
+      ],
+      "matchStrings": [
+        "RC_VERSION = \"(?<currentValue>[^\"\\n]+)\""
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "rustfs/cli",
+      "extractVersionTemplate": "^v?(?<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^tools/build_inputs\\.py$/"
+      ],
+      "matchStrings": [
+        "CONSOLE_VERSION = \"(?<currentValue>[^\"\\n]+)\""
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "rustfs/console",
+      "extractVersionTemplate": "^v?(?<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^tools/build_inputs\\.py$/"
+      ],
+      "matchStrings": [
+        "RUST_SERIES = \"(?<currentValue>[^\"\\n]+)\""
+      ],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "rust-lang/rust",
+      "extractVersionTemplate": "^v?(?<version>\\d+\\.\\d+)\\.\\d+$",
+      "versioningTemplate": "loose"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^tools/build_inputs\\.py$/"
+      ],
+      "matchStrings": [
+        "UBUNTU_SERIES = \"(?<currentValue>[^\"\\n]+)\""
+      ],
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "ubuntu",
+      "versioningTemplate": "ubuntu"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^scripts/trivy/resolve-version\\.sh$/"
+      ],
+      "matchStrings": [
+        "TRIVY_SERIES='(?<currentValue>\\d+\\.\\d+)'"
+      ],
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "aquasec/trivy",
+      "extractVersionTemplate": "^(?<version>\\d+\\.\\d+)\\.\\d+$",
+      "versioningTemplate": "loose"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^tools/build\\.py$/"
+      ],
+      "matchStrings": [
+        "SKOPEO = \"(?<depName>quay.io/skopeo/stable):(?<currentValue>[^\"\\n]+)\""
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.*\\.yml$/",
+        "/^\\.vscode/tasks\\.json$/"
+      ],
+      "matchStrings": [
+        "(?<depName>hadolint/hadolint|koalaman/shellcheck-alpine|rhysd/actionlint):(?<currentValue>[^\\s\"\\\\]+)"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchPackageNames": [
+        "*"
+      ],
+      "groupName": "uncovered dependencies"
+    },
+    {
+      "matchPackageNames": [
+        "rustfs/rustfs",
+        "rustfs/cli",
+        "rustfs/console",
+        "rust-lang/rust",
+        "ubuntu"
+      ],
+      "groupName": null,
+      "dependencyDashboardApproval": true,
+      "prBodyNotes": [
+        "Release policy changes require compatibility review, candidate qualification and explicit approval. RustFS minor/major transitions also require coordinated orchestrator support. Cargo dependency overrides are never applied automatically."
+      ]
+    },
+    {
+      "matchFileNames": [
+        "tests/client/**"
+      ],
+      "groupName": "qualification client dependencies"
+    },
+    {
+      "matchPackageNames": [
+        "ubuntu"
+      ],
+      "allowedVersions": "/^[0-9][02468]\\.04$/"
+    }
+  ]
+}
