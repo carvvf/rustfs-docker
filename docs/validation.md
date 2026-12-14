@@ -1,7 +1,9 @@
 # Validation record
 
 Validation performed on 2026-12-14. Local qualification, remote consumer tests
-and unexecuted publication steps are distinguished below.
+and unexecuted publication steps are distinguished below. This initial record
+predates the first GitHub publication attempt; subsequent memory investigation
+is tracked in [CI build memory qualification](ci-build-memory.md).
 
 ## Verified inputs and artifact
 

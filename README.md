@@ -7,11 +7,13 @@ Ubuntu 26.04, initially for `linux/amd64`. The intended public image is
 ## Status and release policy
 
 Build/resolution tooling, image qualification, VS Code tasks, GitHub Actions,
-Renovate and retention are implemented. A local source candidate passed image/Cargo
+Renovate and retention are implemented. An initial local source candidate passed image/Cargo
 scans, native qualification, TLS/S3/IAM/persistence, three-member recovery and
 rolling migration from the official 1.0.7 image. See [the validation record](docs/validation.md)
-for exact inputs, evidence and limits. GitHub workflows have not been executed
-and no image has been published from this repository.
+for exact inputs, evidence and limits. The first GitHub publication failed during
+source compilation because of memory exhaustion; see
+[CI memory qualification](docs/ci-build-memory.md) for the locally verified correction and remaining GitHub acceptance.
+No image has been published from this repository.
 
 1. RustFS follows stable patches of 1.0, at or above 1.0.7. Drafts and prereleases
    are rejected, including a newer preview that appears first in the releases API.
@@ -57,8 +59,16 @@ Build `rustfs-custom:local` without publishing or claiming runtime qualification
 ```
 
 The build creates a dedicated `rustfs-source-builder` Buildx builder without
-changing the developer's selected builder. Downloaded compiler/console archives
-are checksum-checked before reuse. BuildKit records SBOM and provenance in
+changing the developer's selected builder. The build tool also honors an
+explicitly selected `BUILDX_BUILDER` for isolated resource
+qualification. Cargo uses one compiler process at a time in the builder stage
+(`CARGO_BUILD_JOBS=1`), including source generation and both native builds, to
+bound concurrent compiler memory demand on GitHub runners. This scheduling
+setting leaves upstream features, optimization settings and lockfiles unchanged.
+See [CI memory qualification](docs/ci-build-memory.md) for measured limits,
+current qualification status and the workflow timeout policy.
+Downloaded compiler/console archives are checksum-checked before reuse.
+BuildKit records SBOM and provenance in
 `build/candidate.oci.tar`; extracted statements and metadata stay under `build/`.
 The loaded image ID must match the verified OCI index. `build/runtime-identity.json`
 records the index and its distinct runtime configuration digest. CI releases its
@@ -230,8 +240,8 @@ secret `RENOVATE_APP_PRIVATE_KEY` for the existing GitHub App. Automerge is off.
 New runtime/toolchain release policies await dashboard approval and separate PRs;
 CI tools share an update PR and qualification-client dependencies a separate group.
 Daily RustFS/compiler/base patch resolution is not duplicated as pin-update PRs.
-The repository currently has no Renovate App variable/secret configured; configure
-both before enabling its scheduled runs. After the first publication, verify GHCR
+The App installation, repository variable and private-key secret are all required
+for scheduled runs. After the first publication, verify GHCR
 package visibility/access for the orchestrator's pull identity.
 
 Retention supports a manual dry-run. It preserves releases younger than sixty

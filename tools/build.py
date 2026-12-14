@@ -63,7 +63,7 @@ def build(inputs, directory, packaging, revision):
     if ["driver-type", "io.containerd.snapshotter.v1"] not in status:
         raise ValueError("Enable Docker's containerd image store before building and qualifying OCI artifacts")
     prepare(inputs, directory)
-    builder = "rustfs-source-builder"
+    builder = os.environ.get("BUILDX_BUILDER") or "rustfs-source-builder"
     if builder not in run("docker", "buildx", "ls", "--format", "{{.Name}}").splitlines():
         run("docker", "buildx", "create", "--name", builder, "--driver", "docker-container")
     args = ["docker", "buildx", "build", "--builder", builder, "--platform", "linux/amd64", "--pull",
@@ -76,6 +76,7 @@ def build(inputs, directory, packaging, revision):
         args += ["--cache-from", "type=gha,scope=rustfs-amd64", "--cache-to", "type=gha,mode=max,scope=rustfs-amd64"]
     for key, value in labels(inputs, packaging, revision).items():
         args += ["--label", f"{key}={value}"]
+    # Leave time for scans, runtime qualification and evidence before CI's outer deadline.
     subprocess.run([*args, str(ROOT)], check=True, timeout=14400)
     export_evidence(directory / "candidate.oci.tar", directory)
     if os.environ.get("GITHUB_ACTIONS") == "true":

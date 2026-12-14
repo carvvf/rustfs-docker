@@ -11,7 +11,7 @@ import zipfile
 from .process import run as remote
 
 
-def run(*arguments, cwd=None, timeout=7200):
+def run(*arguments, cwd=None, timeout=300):
     subprocess.run(arguments, cwd=cwd, check=True, timeout=timeout)
 
 
@@ -44,6 +44,7 @@ def unpack_console(archive, destination):
 
 
 def main():
+    print(f"Cargo compiler parallelism: {os.environ.get('CARGO_BUILD_JOBS', 'default')}", flush=True)
     inputs = json.loads(Path("/inputs/inputs.json").read_text())
     if inputs.get("schema_version") != 1 or inputs.get("platform") != "linux/amd64":
         raise ValueError("Unsupported build manifest; supported schema versions: 1")
@@ -70,8 +71,8 @@ def main():
                 raise ValueError("Verified console asset lacks its license")
             shutil.copytree(console_legal, output / "licenses/console")
             os.environ["RUSTFS_BUILD_VERSION"] = component["version"]
-            run("cargo", "run", "--locked", "--bin", "gproto", cwd=source)
-        run("cargo", "build", "--locked", "--release", "--target", "x86_64-unknown-linux-gnu", "--bin", name, cwd=source)
+            run("cargo", "run", "--locked", "--bin", "gproto", cwd=source, timeout=900)
+        run("cargo", "build", "--locked", "--release", "--target", "x86_64-unknown-linux-gnu", "--bin", name, cwd=source, timeout=10800)
         verify(source / "Cargo.lock", component["lock_sha256"])
         shutil.copy2(source / "target/x86_64-unknown-linux-gnu/release" / name, output / name)
         with (output / (name + "-cargo-metadata.json")).open("w") as stream:
