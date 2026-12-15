@@ -4,7 +4,9 @@
 
 This repository packages security-refreshed RustFS container images for
 `ragtime-rag-orch`. The intended registry is `ghcr.io/carvvf/rustfs-docker`.
-It is an image-packaging repository, not a RustFS fork. Implementation follows the user-approved phased plan: verified source builds of
+It is an image-packaging repository, not a RustFS fork: native source changes
+are limited to reviewed patches under `patches/`, each carried until upstream
+contains it. Implementation follows the user-approved phased plan: verified source builds of
 RustFS and rc, Ubuntu 26.04 builder/runtime, linux/amd64, automatic stable patches
 within RustFS 1.0, and separately reviewed minor/major transitions. See README.md
 for implemented entrypoints and qualification status. Never imply that unexecuted
@@ -43,7 +45,11 @@ checks have passed or that an image has been published.
    Qualify both the image entrypoint and the orchestrator's direct binary command.
    Never carry RabbitMQ, PostgreSQL or Qdrant-specific paths, version policies,
    native patches or tests into this repository.
-5. Keep RustFS native version, packaging release and tooling version distinct.
+5. Native patches under `patches/` were approved in chat on 2026-12-15 for the
+   replacement heal of `.rustfs.sys/config/`; see docs/native-patches.md. Each new
+   patch needs explicit approval, an upstream issue or pull request, regression
+   coverage and a removal condition. Patches never change dependencies.
+6. Keep RustFS native version, packaging release and tooling version distinct.
    Generated manifests must declare schema_version and should declare
    producer_version; unsupported schemas fail explicitly. Independently deployed
    service requests must declare a contract version and responses contract_used.

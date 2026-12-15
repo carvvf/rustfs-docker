@@ -31,6 +31,11 @@ No image has been published from this repository.
 5. Published tags are `<rustfs-version>-custom.<N>` and `latest`. Custom tags are
    immutable. Native and packaging versions have separate labels. A clean rebuild
    is not a guarantee of no vulnerabilities or byte-for-byte reproducibility.
+6. Upstream sources are rebuilt unchanged except for reviewed native patches in
+   `patches/<component>/`, listed with their checksums in the resolved inputs and
+   in the `<component>.patches` labels. A patch that no longer applies, or that
+   upstream already contains, fails the build. See [native patches](docs/native-patches.md)
+   for the decision and the carried RustFS replacement heal correction.
 
 The initial source revisions and checksums are resolved into `build/inputs.json`.
 Its schema is 1 and tooling producer version is 0.1.0; neither is a RustFS release.
@@ -121,6 +126,8 @@ official digest during bootstrap/PR qualification.
 
 `--upstream-baseline --cluster` runs the same diagnostic scenario against the
 resolved official image. It cannot qualify a custom release for publication.
+The official image is expected to fail the replacement check on system
+configuration, which documents the defect corrected by the carried native patch.
 
 The native check requires
 this repository's upstream-version label. Runtime tests build a disposable AWS
@@ -131,7 +138,8 @@ The standard test covers non-root/read-only execution, TLS trust rejection,
 health and console endpoints, authenticated S3 CRUD/multipart, the compiled rc
 client, tenant IAM isolation and persistence after restart. The cluster test
 adds three one-drive EC:1 members, degraded writes, missing-peer restart, rejoin
-and empty-directory reconstruction, then removes another writer to require the
+and empty-directory reconstruction, which must restore every object shard and
+every `.rustfs.sys/config/` object, then removes another writer to require the
 recovered member's shards. Degraded object deletion must retain its receipts;
 bucket reclamation is checked only after every participant returns and RustFS
 automatically settles those receipts. The test only observes this settlement,

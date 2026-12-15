@@ -55,6 +55,8 @@ def labels(inputs, packaging, revision):
     for name in ["rustfs", "rc"]:
         for field in ["version", "revision", "lock_sha256"]:
             result[f"{PREFIX}.{name}.{field}"] = inputs[name][field]
+        result[f"{PREFIX}.{name}.patches"] = ",".join(
+            f"{item['name']}@sha256:{item['sha256']}" for item in inputs[name]["patches"]) or "none"
     return result
 
 

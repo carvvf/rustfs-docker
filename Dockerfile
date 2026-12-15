@@ -21,6 +21,7 @@ RUN test -n "$CACHEBUST" && sh /build-scripts/package-update.sh apt-get update -
        lld protobuf-compiler flatbuffers-compiler xz-utils \
     && rm -rf /var/lib/apt/lists/*
 COPY build/inputs.json build/rust.tar.xz build/console.zip /inputs/
+COPY patches/ /inputs/patches/
 RUN python3 -c 'import hashlib,json,pathlib; p=pathlib.Path("/inputs/rust.tar.xz"); assert hashlib.sha256(p.read_bytes()).hexdigest()==json.loads(pathlib.Path("/inputs/inputs.json").read_text())["rust"]["sha256"]' \
     && mkdir /rust-installer \
     && tar -xJf /inputs/rust.tar.xz -C /rust-installer --strip-components=1 \

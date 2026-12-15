@@ -27,6 +27,30 @@ def checkout(component, destination):
     verify(destination / "Cargo.lock", component["lock_sha256"])
 
 
+def apply_patches(component, destination, directory):
+    """Apply reviewed native patches; refuse drift, dependency edits and fixes already upstream."""
+    for item in component["patches"]:
+        patch = (directory / item["name"]).resolve()
+        verify(patch, item["sha256"])
+        paths = subprocess.check_output(["git", "apply", "--numstat", str(patch)],
+                                        cwd=destination, text=True).splitlines()
+        for line in paths:
+            name = line.split("\t", 2)[-1]
+            if Path(name).name in {"Cargo.toml", "Cargo.lock"} or name.startswith("."):
+                raise ValueError(f"Native patch changes a dependency or repository file: {item['name']}")
+        reverse = subprocess.run(["git", "apply", "--reverse", "--check", str(patch)], cwd=destination,
+                                 capture_output=True, check=False)
+        if reverse.returncode == 0:
+            raise ValueError(f"Native patch is already contained upstream; remove it: {item['name']}")
+        forward = subprocess.run(["git", "apply", "--check", str(patch)], cwd=destination,
+                                 capture_output=True, text=True, check=False)
+        if forward.returncode:
+            raise ValueError(f"Native patch does not apply to {component['tag']}; refresh it: "
+                             f"{item['name']}\n{forward.stderr}")
+        run("git", "apply", str(patch), cwd=destination)
+        print(f"Applied native patch {item['name']} to {component['tag']}", flush=True)
+
+
 def verify(path, expected):
     if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
         raise ValueError(f"Checksum mismatch: {path.name}")
@@ -59,6 +83,7 @@ def main():
         source = Path("/src") / name
         source.mkdir(parents=True, exist_ok=True)
         checkout(component, source)
+        apply_patches(component, source, Path("/inputs/patches") / name)
         if name == "rustfs":
             verify(Path("/inputs/console.zip"), inputs["console"]["sha256"])
             static = source / "rustfs/static"

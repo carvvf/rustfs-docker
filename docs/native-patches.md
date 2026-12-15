@@ -1,0 +1,83 @@
+# Reviewed native patches
+
+The image normally rebuilds upstream RustFS unchanged. A native patch is an
+explicitly reviewed deviation, carried only until upstream releases the same
+correction. This document records the mechanism and every carried patch.
+
+## Decision (ADR-lite)
+
+**Context.** Qualification of `ragtime-rag-orch` on a three-member EC:1 cluster
+found a RustFS replacement heal defect with no upstream fix or issue as of
+2026-12-15. Waiting for an upstream release would leave every member
+replacement able to disable IAM writes.
+
+**Decision.** The user approved on 2026-12-15 a native source patch plus a
+verified patch mechanism, an upstream issue and an upstream pull request. Patches
+live in `patches/<component>/NNNN-name.patch` and are applied in name order to
+the verified source checkout, before compilation.
+
+**Consequences.**
+
+1. The resolved inputs (`build/inputs.json`, schema 1) list every patch name and
+   SHA-256 under `rustfs.patches` and `rc.patches`. The input fingerprint,
+   therefore the rebuild decision, changes with any patch.
+2. The builder verifies each checksum and refuses a patch that changes
+   `Cargo.toml`, `Cargo.lock` or a dot-path (for example `.cargo/`): dependency
+   overrides remain unapproved.
+3. A patch that no longer applies fails the build with a request to refresh it.
+   A patch whose reverse applies is already contained upstream and fails the
+   build with a request to remove it. An automatic RustFS patch release can
+   therefore stop publication until the patch is reviewed again.
+4. Labels `io.github.carvvf.rustfs-docker.rustfs.patches` and `...rc.patches`
+   name each applied patch with its digest, or `none`. The native version and
+   `rustfs --version` stay the upstream version: the packaging tag, not the
+   native version, distinguishes patched builds.
+5. Remove a patch as soon as the selected upstream release contains the fix.
+
+## 0001: replacement heal restores system configuration
+
+File: `patches/rustfs/0001-heal-replacement-system-config.patch`, against
+RustFS 1.0.7 (`03c8a1733d57a6ffc3095f63f765d396f5d04a3a`).
+
+**Evidence.** On a three-member cluster, one member drive was replaced twice in
+sequence (two different members). After both replacement heals reported
+completion, `.rustfs.sys/config/iam/format.json` existed only on the one drive
+that was never replaced. Reads of IAM objects still succeeded, but every IAM
+write failed on every member with `Storage metadata not ready: probe object
+'config/iam/format.json' not found`, because the readiness probe needs a read
+quorum (two of three) of that object. User buckets and `.rustfs.sys/pool.bin`
+were identical on all drives. Restarting the first member rewrote the object
+on all drives and restored IAM writes.
+
+**Cause.** The replacement erasure set heal walks user buckets and heals
+`.rustfs.sys/pool.bin`, but never `.rustfs.sys/config/`. The IAM format object
+is written once, by the first node, when IAM starts and cannot read it; nothing
+else rewrites it. Other configuration objects may be repaired later on read,
+but the format object is read only at startup.
+
+**Correction.** Classified as a REAL SOLUTION in RustFS. After the user bucket
+pass and the pool metadata heal, a replacement (automatic or target-scoped
+recreate) walks `.rustfs.sys/config/` on the erasure set and heals every object
+version, with the same identity fence, read-back of the replacement targets,
+checkpoint, retry and receipt handling as the pool metadata. An object deleted
+since the listing is accepted; an unverified target keeps the replacement
+incomplete and schedules a retry. Ordinary heals are unchanged.
+
+**Qualification.** Upstream heal unit tests cover completion, read-back failure,
+transient failure, concurrent deletion and the ordinary heal path. The runtime
+qualification's empty-drive reconstruction now also requires every
+`.rustfs.sys/config/` object of member 0 on the replaced drive; the official
+upstream image is expected to fail that check.
+
+Status on 2026-12-15, Rust 1.99.1, patched 1.0.7 source:
+
+1. `cargo fmt --all --check` passed.
+2. `cargo test -p rustfs-heal --lib erasure_healer`: 98 passed, including the
+   five new tests. The test storage fake no longer reports `.rustfs.sys` as a
+   user bucket, matching the real store.
+3. `cargo test -p rustfs-heal --lib`: 1043 passed, 5 failed in unrelated
+   modules (heal manager, MRF partial write, runtime initialization); all five
+   passed when rerun serially. Upstream marks plain `cargo test` as not
+   authoritative because CI serializes test groups with nextest.
+4. Not run yet: package-scoped Clippy, an image build, the runtime cluster
+   qualification and two member replacements on a `ragtime-rag-orch` cluster.

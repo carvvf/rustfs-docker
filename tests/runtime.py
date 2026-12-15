@@ -12,10 +12,13 @@ import tempfile
 import time
 import uuid
 
-from tools.build_inputs import PREFIX, ROOT, PRODUCER_VERSION, validate
+from tools.build_inputs import PATCH_NAME, PREFIX, ROOT, PRODUCER_VERSION, validate
 from tools.process import run
 
 CLIENT = "rustfs-qualification-client:local"
+
+PATCH_ITEM = PATCH_NAME.pattern + r"@sha256:[0-9a-f]{64}"
+PATCH_LABEL = rf"none|{PATCH_ITEM}(?:,{PATCH_ITEM})*"
 
 
 def native(image, upstream=None):
@@ -43,7 +46,9 @@ def native(image, upstream=None):
     packaging = labels.get("org.opencontainers.image.version", "")
     if (not re.fullmatch(re.escape(expected) + r"-(?:local|check|custom\.[1-9][0-9]*)", packaging)
             or labels.get("org.opencontainers.image.source") != "https://github.com/carvvf/rustfs-docker"
-            or not re.fullmatch(r"[0-9a-f]{40}", labels.get(PREFIX + ".rustfs.revision", ""))):
+            or not re.fullmatch(r"[0-9a-f]{40}", labels.get(PREFIX + ".rustfs.revision", ""))
+            or not all(re.fullmatch(PATCH_LABEL, labels.get(PREFIX + f".{name}.patches", ""))
+                       for name in ["rustfs", "rc"])):
         raise ValueError("Image native and packaging provenance is missing or inconsistent")
     output = run("docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop=ALL",
                  "--security-opt=no-new-privileges", "--pids-limit=128", "--memory=256m",
@@ -228,17 +233,26 @@ def qualify(image, cluster=False, upstream=None, recovery=True, previous_image=N
                 run("docker", "start", names[2])
                 wait_ready(names)
                 # Allow healing to settle, using read-only observations, never repeated writes.
+                stage = "replacement-heal"
+
+                def metadata(drive, directory):
+                    return set(run("docker", "run", "--rm", "--user", "0:0", "--network", "none", "--entrypoint", "/bin/sh",
+                                   "-v", f"{root / drive}:/drive:ro", image, "-ec",
+                                   f'if [ -d /drive/{directory} ]; then cd /drive/{directory}; find . -name xl.meta; fi'
+                                   ).splitlines())
+
                 deadline = time.monotonic() + 300
                 while True:
-                    count = run("docker", "run", "--rm", "--user", "0:0", "--network", "none", "--entrypoint", "/bin/sh",
-                                "-v", f"{root / 'data-2'}:/replacement:ro", image, "-ec",
-                                'if [ -d /replacement/qualification-data ]; then '
-                                'find /replacement/qualification-data -name xl.meta > /tmp/metadata-files; '
-                                'wc -l < /tmp/metadata-files; else echo 0; fi').strip()
-                    if int(count) >= 33:
+                    count = len(metadata("data-2", "qualification-data"))
+                    # IAM writes require config/iam/format.json on a read quorum; a replacement
+                    # must restore the system configuration as well as user objects.
+                    missing = metadata("data-0", ".rustfs.sys/config") - metadata("data-2", ".rustfs.sys/config")
+                    with (evidence / "replacement-heal.jsonl").open("a") as stream:
+                        stream.write(json.dumps({"object_metadata": count, "missing_configuration": sorted(missing)}) + "\n")
+                    if count >= 33 and not missing:
                         break
                     if time.monotonic() >= deadline:
-                        raise TimeoutError("Replacement drive did not reconstruct its object shards")
+                        raise TimeoutError("Replacement drive did not reconstruct its object shards and system configuration")
                     time.sleep(5)
                 run("docker", "stop", names[1])
                 wait_ready([names[0], names[2]])

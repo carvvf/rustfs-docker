@@ -20,7 +20,7 @@ from tools.source_build import unpack_console
 def manifest():
     def component(repository, tag):
         return {"repository": repository, "tag": tag, "version": tag.removeprefix("v"),
-                "revision": "a" * 40, "lock_sha256": "b" * 64}
+                "revision": "a" * 40, "lock_sha256": "b" * 64, "patches": []}
     native = RUSTFS_FLOOR if RUSTFS_FLOOR.startswith(RUSTFS_SERIES + ".") else RUSTFS_SERIES + ".0"
     return {"schema_version": 1, "producer_version": "0.1.0", "platform": "linux/amd64",
             "rustfs": component("rustfs/rustfs", native), "rc": component("rustfs/cli", "v" + RC_VERSION),

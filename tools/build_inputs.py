@@ -28,6 +28,8 @@ RUST_SERIES = "1.99"
 PREFIX = "io.github.carvvf.rustfs-docker"
 SHA = re.compile(r"[0-9a-f]{64}")
 COMMIT = re.compile(r"[0-9a-f]{40}")
+PATCHES = ROOT / "patches"
+PATCH_NAME = re.compile(r"[0-9]{4}-[a-z0-9]+(?:-[a-z0-9]+)*\.patch")
 
 
 def version(value):
@@ -67,6 +69,18 @@ def source(repository, release):
             "revision": revision, "lock_sha256": hashlib.sha256(lock).hexdigest()}
 
 
+def native_patches(name, directory=PATCHES):
+    """List reviewed native source patches for one component in application order."""
+    folder = directory / name
+    if not folder.is_dir():
+        return []
+    entries = sorted(path for path in folder.iterdir() if path.suffix == ".patch")
+    for path in entries:
+        if not path.is_file() or path.is_symlink() or not PATCH_NAME.fullmatch(path.name):
+            raise ValueError(f"Invalid native patch entry: {name}/{path.name}")
+    return [{"name": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()} for path in entries]
+
+
 def image_digest(reference, *, appearing=False):
     value = json.loads(run("docker", "buildx", "imagetools", "inspect", reference,
                            "--format", "{{json .Manifest}}", transient=True,
@@ -97,7 +111,8 @@ def resolve():
     compiler = rust["target"]["x86_64-unknown-linux-gnu"]
     inputs = {
         "schema_version": 1, "producer_version": PRODUCER_VERSION, "platform": "linux/amd64",
-        "rustfs": source("rustfs/rustfs", rustfs_release), "rc": source("rustfs/cli", rc_release),
+        "rustfs": {**source("rustfs/rustfs", rustfs_release), "patches": native_patches("rustfs")},
+        "rc": {**source("rustfs/cli", rc_release), "patches": native_patches("rc")},
         "console": {"version": CONSOLE_VERSION, "url": console_url,
                     "sha256": assets[0]["digest"].removeprefix("sha256:")},
         "rust": {"version": rust_version, "url": compiler["xz_url"], "sha256": compiler["xz_hash"]},
@@ -120,6 +135,18 @@ def validate(inputs):
                 or not SHA.fullmatch(component["lock_sha256"])
                 or component["tag"].removeprefix("v") != component["version"]):
             raise ValueError("Invalid source identity")
+        patches = component.get("patches")
+        if not isinstance(patches, list):
+            raise ValueError("Native patch list is missing")
+        names = []
+        for item in patches:
+            if (not isinstance(item, dict) or set(item) != {"name", "sha256"}
+                    or not isinstance(item["name"], str) or not PATCH_NAME.fullmatch(item["name"])
+                    or not isinstance(item["sha256"], str) or not SHA.fullmatch(item["sha256"])):
+                raise ValueError("Invalid native patch identity")
+            names.append(item["name"])
+        if names != sorted(set(names)):
+            raise ValueError("Native patches must be unique and in application order")
     if (version(inputs["rustfs"]["version"])[:2] != tuple(map(int, RUSTFS_SERIES.split(".")))
             or version(inputs["rustfs"]["version"]) < version(RUSTFS_FLOOR)
             or inputs["rc"]["version"] != RC_VERSION or inputs["console"]["version"] != CONSOLE_VERSION

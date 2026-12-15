@@ -1,7 +1,8 @@
 # Native runtime and deletion contract
 
-The image preserves RustFS behavior instead of patching server modules. The
-qualified source is RustFS 1.0.7, commit
+The image preserves RustFS behavior except for the reviewed native patches in
+[native patches](native-patches.md), each carried only until upstream contains
+it. The qualified source is RustFS 1.0.7, commit
 `03c8a1733d57a6ffc3095f63f765d396f5d04a3a`.
 
 ## Console routing

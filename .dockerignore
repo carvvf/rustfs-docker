@@ -6,6 +6,8 @@
 !build/inputs.json
 !build/console.zip
 !build/rust.tar.xz
+!patches/
+!patches/**
 !tools/
 !tools/**
 **/__pycache__/
