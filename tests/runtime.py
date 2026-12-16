@@ -21,7 +21,15 @@ PATCH_ITEM = PATCH_NAME.pattern + r"@sha256:[0-9a-f]{64}"
 PATCH_LABEL = rf"none|{PATCH_ITEM}(?:,{PATCH_ITEM})*"
 
 
-def native(image, upstream=None):
+def patch_label(value, required):
+    """A candidate names its native patches; an older published image may lack the label."""
+    if value is None:
+        return not required
+    return isinstance(value, str) and re.fullmatch(PATCH_LABEL, value) is not None
+
+
+def native(image, upstream=None, candidate=True):
+    """Verify native identity; only a candidate must carry the newest provenance labels."""
     if upstream is not None:
         validate(upstream)
         reference = "docker.io/rustfs/rustfs@" + upstream["official_digest"]
@@ -47,7 +55,7 @@ def native(image, upstream=None):
     if (not re.fullmatch(re.escape(expected) + r"-(?:local|check|custom\.[1-9][0-9]*)", packaging)
             or labels.get("org.opencontainers.image.source") != "https://github.com/carvvf/rustfs-docker"
             or not re.fullmatch(r"[0-9a-f]{40}", labels.get(PREFIX + ".rustfs.revision", ""))
-            or not all(re.fullmatch(PATCH_LABEL, labels.get(PREFIX + f".{name}.patches", ""))
+            or not all(patch_label(labels.get(PREFIX + f".{name}.patches"), candidate)
                        for name in ["rustfs", "rc"])):
         raise ValueError("Image native and packaging provenance is missing or inconsistent")
     output = run("docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop=ALL",
@@ -105,7 +113,8 @@ def qualify(image, cluster=False, upstream=None, recovery=True, previous_image=N
             if not re.fullmatch(r"ghcr\.io/carvvf/rustfs-docker@sha256:[0-9a-f]{64}", previous_image):
                 raise ValueError("An upgrade baseline must be a pinned official or custom image")
             run("docker", "pull", "--platform", "linux/amd64", previous_image, transient=True, timeout=600)
-            starting_image = native(previous_image)
+            # Published images are immutable and may predate labels added later.
+            starting_image = native(previous_image, candidate=False)
     run("docker", "build", "--pull", "-t", CLIENT, str(ROOT / "tests/client"), timeout=900)
     prefix = "rustfs-qualify-" + uuid.uuid4().hex[:12]
     names = [prefix + f"-{i}" for i in range(3 if cluster else 1)]
