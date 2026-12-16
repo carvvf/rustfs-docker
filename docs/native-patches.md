@@ -38,6 +38,8 @@ the verified source checkout, before compilation.
 
 File: `patches/rustfs/0001-heal-replacement-system-config.patch`, against
 RustFS 1.0.7 (`03c8a1733d57a6ffc3095f63f765d396f5d04a3a`).
+Upstream issue: [rustfs/rustfs#10556](https://github.com/rustfs/rustfs/issues/10556),
+opened on 2026-12-16; no upstream pull request yet.
 
 **Evidence.** On a three-member cluster, one member drive was replaced twice in
 sequence (two different members). After both replacement heals reported
@@ -79,5 +81,17 @@ Status on 2026-12-15, Rust 1.99.1, patched 1.0.7 source:
    modules (heal manager, MRF partial write, runtime initialization); all five
    passed when rerun serially. Upstream marks plain `cargo test` as not
    authoritative because CI serializes test groups with nextest.
-4. Not run yet: package-scoped Clippy, an image build, the runtime cluster
-   qualification and two member replacements on a `ragtime-rag-orch` cluster.
+4. `cargo clippy -p rustfs-heal --all-targets -- -D warnings` passed with no warning.
+5. `1.0.7-custom.2`, the first rebuild with the patch, passed the CI qualification,
+   including the replaced drive's system configuration check, and was published.
+6. On the official image the same cluster scenario (`--upstream-baseline --cluster`,
+   2026-12-16) failed that check, as expected. After the empty drive rejoined, its
+   33 object shards were rebuilt, and `config.json` and the tenant's IAM user, policy
+   and mapping reappeared within a few samples, through other repair paths. Only
+   `config/iam/format.json` stayed missing, in all 46 later samples until the
+   300-second deadline. This reproduces the defect outside Kubernetes with one
+   replacement: two of three copies remain, so IAM writes still succeed until a
+   second replacement.
+7. On a three-member `ragtime-rag-orch` cluster, two replacements in sequence with
+   `1.0.7-custom.2` left every `.rustfs.sys/config/` object on the three drives and
+   IAM writes working without any restart.

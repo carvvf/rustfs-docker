@@ -37,12 +37,15 @@ FROM ${UBUNTU_IMAGE} AS runtime
 ARG CACHEBUST
 ENV DEBIAN_FRONTEND=noninteractive
 COPY scripts/package-update.sh /build-scripts/package-update.sh
+# Ubuntu ships Pebble outside dpkg, so apt upgrades cannot patch its embedded Go runtime.
+# RustFS starts through its own entrypoint and does not use Pebble.
 # hadolint ignore=DL3008
 RUN test -n "$CACHEBUST" && sh /build-scripts/package-update.sh apt-get update --error-on=any \
     && sh /build-scripts/package-update.sh apt-get upgrade -y \
     && sh /build-scripts/package-update.sh apt-get install -y --no-install-recommends \
        ca-certificates curl jq tzdata coreutils libssl3t64 libgcc-s1 libstdc++6 \
-    && rm -rf /var/lib/apt/lists/* /build-scripts
+    && rm -rf /var/lib/apt/lists/* /build-scripts \
+    && rm -f /usr/bin/pebble
 RUN groupadd --gid 10001 rustfs && useradd --uid 10001 --gid 10001 --no-create-home rustfs \
     && mkdir -p /data/.rustfs/events /data/.rustfs/audit /logs /opt/rustfs /etc/rustfs \
     && ln -s /data/.rustfs/events /opt/rustfs/events \
