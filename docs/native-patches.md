@@ -39,7 +39,9 @@ the verified source checkout, before compilation.
 File: `patches/rustfs/0001-heal-replacement-system-config.patch`, against
 RustFS 1.0.7 (`03c8a1733d57a6ffc3095f63f765d396f5d04a3a`).
 Upstream issue: [rustfs/rustfs#10556](https://github.com/rustfs/rustfs/issues/10556),
-opened on 2026-12-16; no upstream pull request yet.
+opened on 2026-12-16; fix proposed in
+[rustfs/rustfs#10557](https://github.com/rustfs/rustfs/pull/10557), with the
+scenario check in [rustfs/auto-testing#323](https://github.com/rustfs/auto-testing/pull/323).
 
 **Evidence.** On a three-member cluster, one member drive was replaced twice in
 sequence (two different members). After both replacement heals reported
@@ -65,11 +67,24 @@ checkpoint, retry and receipt handling as the pool metadata. An object deleted
 since the listing is accepted; an unverified target keeps the replacement
 incomplete and schedules a retry. Ordinary heals are unchanged.
 
+The listing reads only the replacement's source drives. Upstream review of the
+first version found that the union disk walk accepts a page once any drive
+answers: with the source drives timing out and the blank target empty, it
+returned an empty, complete listing and the replacement was verified without
+its configuration. The walk now leaves the targets out and needs
+`sources - read_quorum + 1` answering sources, so the failed ones cannot hide
+an object the others could rebuild; below that bound the listing counts as a
+skipped object and the replacement retries. The patch carries both commits of
+the upstream pull request, backported to 1.0.7: there `Endpoint`'s `Display`
+replaces `display_name()`, and the store walk stays an `async fn`.
+
 **Qualification.** Upstream heal unit tests cover completion, read-back failure,
-transient failure, concurrent deletion and the ordinary heal path. The runtime
-qualification's empty-drive reconstruction now also requires every
-`.rustfs.sys/config/` object of member 0 on the replaced drive; the official
-upstream image is expected to fail that check.
+transient failure, concurrent deletion and the ordinary heal path; since the
+review they also cover an incomplete source listing and an absent
+configuration, and ecstore tests cover the source walk's quorum bound and the
+reviewed case. The runtime qualification's empty-drive reconstruction now also
+requires every `.rustfs.sys/config/` object of member 0 on the replaced drive;
+the official upstream image is expected to fail that check.
 
 Status on 2026-12-15, Rust 1.99.1, patched 1.0.7 source:
 
@@ -95,3 +110,19 @@ Status on 2026-12-15, Rust 1.99.1, patched 1.0.7 source:
 7. On a three-member `ragtime-rag-orch` cluster, two replacements in sequence with
    `1.0.7-custom.2` left every `.rustfs.sys/config/` object on the three drives and
    IAM writes working without any restart.
+
+Status on 2026-12-17, Rust 1.99.1, refreshed patch on 1.0.7 source (items 5-7
+above exercised the first version only):
+
+1. `cargo fmt --all --check` passed.
+2. `cargo nextest run -p rustfs-ecstore -E 'test(source_walk) | test(heal_walk)'`:
+   15 passed, including the five new source walk tests. On a three-drive set
+   with both sources offline and the blank target empty, the union walk returns
+   an empty, complete page and the source walk fails.
+3. `cargo nextest run -p rustfs-heal -E 'test(system_config) | test(replacement)'`:
+   116 passed, including the two new tests for an incomplete source listing
+   (retry scheduled, replacement not verified) and an absent configuration.
+4. `cargo clippy -p rustfs-ecstore -p rustfs-heal --all-targets -- -D warnings`
+   passed with no warning.
+5. Not yet run: an image rebuild with the refreshed patch, its CI qualification
+   and a cluster replacement sequence.
