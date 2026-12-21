@@ -150,7 +150,7 @@
     {
       "label": "Lint: Dockerfile",
       "type": "shell",
-      "command": "docker run --rm -i hadolint/hadolint:v2.14.0 < Dockerfile\ndocker run --rm -i hadolint/hadolint:v2.14.0 < tests/client/Dockerfile",
+      "command": "docker run --rm -i hadolint/hadolint:v2.17.0 < Dockerfile\ndocker run --rm -i hadolint/hadolint:v2.17.0 < tests/client/Dockerfile",
       "options": {
         "cwd": "${workspaceFolder}",
         "shell": {
@@ -167,7 +167,7 @@
     {
       "label": "Lint: shell scripts",
       "type": "shell",
-      "command": "docker run --rm -v \"${workspaceFolder}:/repo:ro\" -w /repo --entrypoint shellcheck koalaman/shellcheck-alpine:v0.10.0 scripts/package-update.sh scripts/trivy/*.sh",
+      "command": "docker run --rm -v \"${workspaceFolder}:/repo:ro\" -w /repo --entrypoint shellcheck koalaman/shellcheck-alpine:v0.12.0 scripts/package-update.sh scripts/trivy/*.sh",
       "options": {
         "cwd": "${workspaceFolder}",
         "shell": {
@@ -184,7 +184,7 @@
     {
       "label": "Lint: GitHub Actions",
       "type": "shell",
-      "command": "docker run --rm -v \"${workspaceFolder}:/repo:ro\" -w /repo --entrypoint actionlint rhysd/actionlint:1.7.7 -color",
+      "command": "docker run --rm -v \"${workspaceFolder}:/repo:ro\" -w /repo --entrypoint actionlint rhysd/actionlint:1.7.12 -color",
       "options": {
         "cwd": "${workspaceFolder}",
         "shell": {
