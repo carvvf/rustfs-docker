@@ -28,14 +28,14 @@ jobs:
           /usr/bin/python3 -m unittest discover -s scripts/trivy -p test_resolver.py
       - name: Lint Dockerfiles
         run: |
-          docker run --rm -i hadolint/hadolint:v2.14.0 < Dockerfile
-          docker run --rm -i hadolint/hadolint:v2.14.0 < tests/client/Dockerfile
+          docker run --rm -i hadolint/hadolint:v2.17.0 < Dockerfile
+          docker run --rm -i hadolint/hadolint:v2.17.0 < tests/client/Dockerfile
       - name: Lint shell scripts
         run: |
           shellcheck -s sh scripts/package-update.sh
           shellcheck -s bash scripts/trivy/*.sh
       - name: Lint workflows
-        run: docker run --rm -v "$PWD:/repo:ro" -w /repo --entrypoint actionlint rhysd/actionlint:1.7.7 -color
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo --entrypoint actionlint rhysd/actionlint:1.7.12 -color
       - name: Validate Renovate with the workflow release
         run: |
           version="$(sed -nE 's/^[[:space:]]*renovate-version: ([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' .github/workflows/renovate.yml)"
@@ -54,7 +54,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Enable the containerd image store for exact OCI qualification
-        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
+        uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5.8.0
         with:
           version: v29.10.2
           daemon-config: |
@@ -112,7 +112,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Enable the containerd image store for exact OCI qualification
-        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
+        uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5.8.0
         with:
           version: v29.10.2
           daemon-config: |
