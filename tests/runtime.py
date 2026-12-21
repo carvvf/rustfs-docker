@@ -94,7 +94,15 @@ def certificate(root, directory, host):
     run("openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", str(key),
         "-out", str(csr), "-subj", "/CN=" + host)
     extension = directory / "extensions.cnf"
-    extension.write_text(f"subjectAltName=DNS:{host},IP:127.0.0.1\nextendedKeyUsage=serverAuth,clientAuth\n")
+    # Python 3.13 and later verify strictly by default: a certificate a CA issued names the
+    # key that signed it, and its own key and uses.
+    extension.write_text(
+        f"subjectAltName=DNS:{host},IP:127.0.0.1\n"
+        "extendedKeyUsage=serverAuth,clientAuth\n"
+        "keyUsage=critical,digitalSignature,keyEncipherment\n"
+        "subjectKeyIdentifier=hash\n"
+        "authorityKeyIdentifier=keyid,issuer\n"
+    )
     run("openssl", "x509", "-req", "-in", str(csr), "-CA", str(root / "ca.crt"),
         "-CAkey", str(root / "ca.key"), "-set_serial", str(secrets.randbits(64)),
         "-out", str(cert), "-days", "2", "-extfile", str(extension))
@@ -132,7 +140,10 @@ def qualify(image, cluster=False, upstream=None, recovery=True, previous_image=N
         root = private / "fixture"
         root.mkdir(mode=0o755)
         run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(private / "ca.key"),
-            "-out", str(private / "ca.crt"), "-days", "2", "-subj", "/CN=RustFS qualification CA")
+            "-out", str(private / "ca.crt"), "-days", "2", "-subj", "/CN=RustFS qualification CA",
+            # Strict verification (Python 3.13 and later) refuses a CA without its key usage.
+            "-addext", "basicConstraints=critical,CA:TRUE",
+            "-addext", "keyUsage=critical,keyCertSign,cRLSign")
         credentials = root / "credentials"
         credentials.mkdir()
         (credentials / "access").write_text(access)

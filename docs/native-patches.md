@@ -111,8 +111,8 @@ Status on 2026-12-15, Rust 1.99.1, patched 1.0.7 source:
    `1.0.7-custom.2` left every `.rustfs.sys/config/` object on the three drives and
    IAM writes working without any restart.
 
-Status on 2026-12-17, Rust 1.99.1, refreshed patch on 1.0.7 source (items 5-7
-above exercised the first version only):
+Status on 2026-12-17 and 2026-12-18, Rust 1.99.1, refreshed patch on 1.0.7
+source (items 5-7 of the previous list exercised the first version only):
 
 1. `cargo fmt --all --check` passed.
 2. `cargo nextest run -p rustfs-ecstore -E 'test(source_walk) | test(heal_walk)'`:
@@ -124,5 +124,15 @@ above exercised the first version only):
    (retry scheduled, replacement not verified) and an absent configuration.
 4. `cargo clippy -p rustfs-ecstore -p rustfs-heal --all-targets -- -D warnings`
    passed with no warning.
-5. Not yet run: an image rebuild with the refreshed patch, its CI qualification
-   and a cluster replacement sequence.
+5. `1.0.7-custom.4`, the rebuild with the refreshed patch (`f13ae80`), passed the
+   CI qualification and was published on 2026-12-17.
+6. On a three-member `ragtime-rag-orch` cluster on 2026-12-18, an update from
+   `1.0.7-custom.3` and two replacements in sequence left
+   `config/iam/format.json` on every drive and IAM writes working, with no
+   restart of the first member (record
+   `docs/validation/k3s_rustfs_refreshed_heal_2026-12-18.md` there). The replaced
+   drives' configuration matched the sources, except three IAM objects of a
+   tenant deleted while the second replacement's new member was starting: they
+   remained on that member's drive only. Their cause is not established.
+7. That cluster cannot produce the case the refresh adds, source drives that
+   time out while the configuration is listed; items 2 and 3 cover it.
