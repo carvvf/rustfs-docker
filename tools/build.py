@@ -15,7 +15,7 @@ from .oci_evidence import export_evidence, runtime_identity
 from .process import run
 
 LOCAL_IMAGE = "rustfs-custom:local"
-SKOPEO = "quay.io/skopeo/stable:v1.22.3"
+SKOPEO = "quay.io/skopeo/stable:v1.25.1"
 
 
 def prepare(inputs, directory):
